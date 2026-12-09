@@ -8,6 +8,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // initPreloader();  — preloader commented out; gate is the entry point
   // initArchReveal(); — arch commented out; hero starts in revealed state
   initMusicToggle();
+  if (window.YT && window.YT.Player) {
+    initYouTubePlayer();
+  }
   initSideNav();
   initHeroParallax();
 });
@@ -110,22 +113,109 @@ function spawnRingParticles() {
   }
 }
 
+/* ---- YouTube background music (Kun Faya Kun starting at 2:54 = 174s) ---- */
+const YT_VIDEO_ID   = 'T94PHkuydcw';
+const YT_START_SEC  = 174;
+let ytPlayer        = null;
+let ytReady         = false;
+let ytPendingPlay   = false;
+let ytHasStarted    = false;
+
+function initYouTubePlayer() {
+  if (ytPlayer) return;
+  const container = document.getElementById('ytMusicPlayer');
+  if (!container || !window.YT || !window.YT.Player) return;
+
+  ytPlayer = new window.YT.Player('ytMusicPlayer', {
+    width: '1',
+    height: '1',
+    videoId: YT_VIDEO_ID,
+    playerVars: {
+      autoplay: 0,
+      controls: 0,
+      disablekb: 1,
+      fs: 0,
+      iv_load_policy: 3,
+      modestbranding: 1,
+      playsinline: 1,
+      rel: 0,
+      start: YT_START_SEC
+    },
+    events: {
+      onReady: () => {
+        ytReady = true;
+        ytPlayer.setVolume(65);
+        if (ytPendingPlay) {
+          ytPendingPlay = false;
+          startBgMusic();
+        }
+      },
+      onStateChange: (event) => {
+        const btn = document.getElementById('musicToggle');
+        if (!btn || !window.YT) return;
+
+        if (event.data === window.YT.PlayerState.PLAYING) {
+          btn.classList.add('is-playing');
+          btn.setAttribute('aria-label', 'Pause background music');
+        } else if (
+          event.data === window.YT.PlayerState.PAUSED ||
+          event.data === window.YT.PlayerState.CUED
+        ) {
+          btn.classList.remove('is-playing');
+          btn.setAttribute('aria-label', 'Play background music');
+        } else if (event.data === window.YT.PlayerState.ENDED) {
+          ytPlayer.seekTo(YT_START_SEC, true);
+          ytPlayer.playVideo();
+        }
+      }
+    }
+  });
+}
+
+window.onYouTubeIframeAPIReady = initYouTubePlayer;
+
+function startBgMusic() {
+  if (!ytPlayer || !ytReady) {
+    ytPendingPlay = true;
+    return;
+  }
+  if (!ytHasStarted) {
+    ytHasStarted = true;
+    ytPlayer.seekTo(YT_START_SEC, true);
+  }
+  ytPlayer.setVolume(65);
+  ytPlayer.playVideo();
+}
+
+function isBgMusicPlaying() {
+  return Boolean(
+    ytPlayer &&
+    ytReady &&
+    window.YT &&
+    ytPlayer.getPlayerState &&
+    ytPlayer.getPlayerState() === window.YT.PlayerState.PLAYING
+  );
+}
+
 /* ---- Music toggle ---- */
 function initMusicToggle() {
-  const btn   = document.getElementById('musicToggle');
-  const music = document.getElementById('bgMusic');
-  if (!btn || !music) return;
+  const btn = document.getElementById('musicToggle');
+  if (!btn) return;
 
   btn.addEventListener('click', () => {
-    if (music.paused) {
-      music.play()
-        .then(() => btn.classList.add('is-playing'))
-        .catch(() => {});
-      btn.setAttribute('aria-label', 'Pause background music');
-    } else {
-      music.pause();
+    if (!ytPlayer || !ytReady) {
+      ytPendingPlay = true;
+      return;
+    }
+
+    if (isBgMusicPlaying()) {
+      ytPlayer.pauseVideo();
       btn.classList.remove('is-playing');
       btn.setAttribute('aria-label', 'Play background music');
+    } else {
+      startBgMusic();
+      btn.classList.add('is-playing');
+      btn.setAttribute('aria-label', 'Pause background music');
     }
   });
 }
@@ -231,15 +321,10 @@ function initGate() {
     }, 1100);
 
     // Auto-start music (arch is disabled; gate is now the entry trigger)
-    const music    = document.getElementById('bgMusic');
     const musicBtn = document.getElementById('musicToggle');
-    if (music && musicBtn) {
-      music.volume = 0.55;
-      music.play()
-        .then(() => musicBtn.classList.add('is-playing'))
-        .catch(() => {
-          // Autoplay blocked — user can tap the music button manually
-        });
+    startBgMusic();
+    if (musicBtn && ytReady) {
+      musicBtn.classList.add('is-playing');
     }
   }
 
